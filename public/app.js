@@ -35,7 +35,27 @@ function navigate() {
   const hash = location.hash.replace(/^#/, "") || "/login";
   const route = hash.startsWith("/") ? hash : `/${hash}`;
   render(route).catch((err) => {
-    app.innerHTML = `<div class="panel"><p class="result-fail">${escapeHtml(err.message)}</p></div>`;
+    app.innerHTML = `<div class="panel"><p class="result-fail" role="alert">${escapeHtml(err.message)}</p></div>`;
+  });
+}
+
+/** Run a button's action once at a time, and show the error if it fails. */
+function onClick(btn, action) {
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    document.getElementById("action-error")?.remove();
+    try {
+      await action();
+    } catch (err) {
+      const message = document.createElement("p");
+      message.id = "action-error";
+      message.className = "result-fail";
+      message.setAttribute("role", "alert");
+      message.textContent = err.message;
+      btn.after(message);
+    } finally {
+      btn.disabled = false;
+    }
   });
 }
 
@@ -156,7 +176,7 @@ async function renderRepos() {
   `;
 
   app.querySelectorAll("[data-apply]").forEach((btn) => {
-    btn.addEventListener("click", async () => {
+    onClick(btn, async () => {
       const fullName = btn.getAttribute("data-apply");
       const configs = await api("/api/configs");
       const names = configs.configs.map((c) => c.name);
@@ -196,8 +216,8 @@ async function renderConfigs() {
           ${c.isDefault ? `<span class="badge default">default for new repos</span>` : ""}
         </div>
         <div class="row-actions">
-          ${c.isDefault ? "" : `<button type="button" class="secondary" data-default="${escapeHtml(c.name)}">Make default</button>`}
-          <button type="button" data-edit="${escapeHtml(c.name)}">Edit</button>
+          ${c.isDefault || !auth.canEditConfigs ? "" : `<button type="button" class="secondary" data-default="${escapeHtml(c.name)}">Make default</button>`}
+          ${auth.canEditConfigs ? `<button type="button" data-edit="${escapeHtml(c.name)}">Edit</button>` : ""}
         </div>
       </div>
       <p class="muted">${escapeHtml(c.labelsCount)} labels · merge settings · ruleset “${escapeHtml(c.rulesetName)}”</p>
@@ -209,7 +229,7 @@ async function renderConfigs() {
   app.innerHTML = `<h1>Configs</h1><p class="muted">Shared configuration library for all signed-in users.</p>${cards}`;
 
   app.querySelectorAll("[data-default]").forEach((btn) => {
-    btn.addEventListener("click", async () => {
+    onClick(btn, async () => {
       await api(`/api/configs/${encodeURIComponent(btn.getAttribute("data-default"))}/default`, {
         method: "POST",
       });
@@ -218,7 +238,7 @@ async function renderConfigs() {
   });
 
   app.querySelectorAll("[data-edit]").forEach((btn) => {
-    btn.addEventListener("click", async () => {
+    onClick(btn, async () => {
       const name = btn.getAttribute("data-edit");
       const article = app.querySelector(`[data-config="${CSS.escape(name)}"]`);
       const area = article.querySelector(".edit-area");
@@ -256,7 +276,7 @@ async function renderConfigs() {
       const saveBtn = document.createElement("button");
       saveBtn.type = "button";
       saveBtn.textContent = "Save";
-      saveBtn.addEventListener("click", async () => {
+      onClick(saveBtn, async () => {
         const labels = JSON.parse(labelsArea.value);
         const merge = JSON.parse(mergeArea.value);
         const ruleset = JSON.parse(rulesetArea.value);
@@ -345,11 +365,17 @@ async function renderApplyReview() {
     clearApplySession();
   });
 
-  document.getElementById("confirm-apply").addEventListener("click", async () => {
+  // The list above has to show every write, so deletions need a new preview.
+  document.getElementById("delete-extra")?.addEventListener("change", (event) => {
+    sessionStorage.setItem(
+      "liege.apply",
+      JSON.stringify({ configName, repos, deleteExtraLabels: event.target.checked }),
+    );
+    navigate();
+  });
+
+  onClick(document.getElementById("confirm-apply"), async () => {
     const previewMeta = JSON.parse(sessionStorage.getItem("liege.preview") ?? "{}");
-    const deleteFlag = showDeleteOption
-      ? document.getElementById("delete-extra").checked
-      : false;
 
     let results;
     if (previewMeta.isNewRepos) {
@@ -363,7 +389,7 @@ async function renderApplyReview() {
         body: JSON.stringify({
           configName,
           repos,
-          deleteExtraLabels: deleteFlag,
+          deleteExtraLabels,
           configRevision: previewMeta.configRevision,
         }),
       });

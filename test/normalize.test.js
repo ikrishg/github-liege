@@ -77,4 +77,33 @@ describe("rulesetMatches", () => {
       true,
     );
   });
+
+  const pullRequest = (parameters) => ({
+    ...expected,
+    rules: [{ type: "pull_request", parameters }],
+  });
+
+  it("ignores rule parameters the config does not set", () => {
+    assert.equal(
+      rulesetMatches(
+        pullRequest({ required_approving_review_count: 0 }),
+        pullRequest({
+          required_approving_review_count: 0,
+          required_reviewers: [],
+          allowed_merge_methods: ["merge", "squash", "rebase"],
+        }),
+      ),
+      true,
+    );
+  });
+
+  it("still notices a changed parameter or a missing rule", () => {
+    const want = pullRequest({ required_approving_review_count: 0 });
+    assert.equal(
+      rulesetMatches(want, pullRequest({ required_approving_review_count: 1 })),
+      false,
+    );
+    assert.equal(rulesetMatches(want, { ...expected, rules: [] }), false);
+    assert.equal(rulesetMatches(want, expected), false);
+  });
 });

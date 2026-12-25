@@ -2,7 +2,17 @@
 
 Small web UI for applying **shared, named GitHub repository configurations**. Anyone signs in with their own GitHub account and applies a config only to repositories they can administer. The app reads live GitHub settings, diffs them against the config, and patches only what differs.
 
-The old daily GitHub Actions sync is preserved on the [`v1.1.2`](https://github.com/ikrishg/github-liege/releases/tag/v1.1.2) tag. There is no npm package and nothing is published to npm.
+There is no npm package and nothing is published to npm.
+
+### The old sync workflow
+
+`.github/workflows/sync.yml` is the earlier version of this project. It is still in the repository but switched off in the Actions tab. **Read it before enabling it.** Once enabled, it runs on every push to `main` and every night, on every public repository the owner has that is not a fork or archived. On each one it:
+
+- deletes every label that is not in `config/labels.json`
+- deletes every ruleset (except in repositories listed in `SKIP_REPOS`) and creates the ones in `config/rulesets.json`
+- turns squash merging off, while the web app's default config turns it on
+- gives GitHub Actions write access by default
+- opens an issue if there is no readme or license
 
 Maintained by [Krish Gupta](https://github.com/ikrishg).
 
@@ -34,7 +44,8 @@ Create a GitHub OAuth App and set these environment variables on the server. **D
 | `GITHUB_OAUTH_CLIENT_ID` | OAuth App client ID |
 | `GITHUB_OAUTH_CLIENT_SECRET` | OAuth App client secret |
 | `GITHUB_OAUTH_CALLBACK_URL` | Callback URL registered on the app (e.g. `http://localhost:3000/auth/github/callback`) |
-| `SESSION_SECRET` | Secret used to sign session cookies |
+| `SESSION_SECRET` | Secret used to sign session cookies. The server does not start without it when `NODE_ENV=production` |
+| `CONFIG_EDITORS` | GitHub logins, separated by commas, that may edit the shared configs. With `NODE_ENV=production` and no value, nobody can |
 | `TRUST_PROXY` | Set to `1` when running behind a TLS-terminating reverse proxy (with `NODE_ENV=production`, enables secure session cookies) |
 
 Optional:
