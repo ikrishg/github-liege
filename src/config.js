@@ -6,7 +6,7 @@ const NAME_RE = /^[A-Za-z0-9._-]{1,64}$/;
 
 export function assertValidConfigName(name) {
   if (typeof name !== "string" || !NAME_RE.test(name) || name.startsWith(".")) {
-    throw new Error(`Invalid configuration name "${name}"`);
+    throw Object.assign(new Error(`Invalid configuration name "${name}"`), { statusCode: 400 });
   }
 }
 
@@ -33,7 +33,10 @@ export async function loadNamedConfig(name) {
   const dir = resolveConfigDir(name);
   const stat = await fs.stat(dir).catch(() => null);
   if (!stat?.isDirectory()) {
-    throw new Error(`Unknown configuration "${name}". Expected a folder under configs/.`);
+    throw Object.assign(
+      new Error(`Unknown configuration "${name}". Expected a folder under configs/.`),
+      { statusCode: 404 },
+    );
   }
 
   const labelsPath = path.join(dir, "labels.json");

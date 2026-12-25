@@ -29,8 +29,30 @@ function oauthConfigured() {
   );
 }
 
+function isProduction() {
+  return process.env.NODE_ENV === "production";
+}
+
 function sessionSecret() {
-  return process.env.SESSION_SECRET ?? "dev-only-insecure-session-secret";
+  return isProduction()
+    ? requiredEnv("SESSION_SECRET")
+    : (process.env.SESSION_SECRET ?? "dev-only-insecure-session-secret");
+}
+
+/**
+ * Configs are shared, so whoever edits one changes what everybody else applies.
+ * In production only the logins in CONFIG_EDITORS may do that.
+ */
+function canEditConfigs(login) {
+  const editors = (process.env.CONFIG_EDITORS ?? "")
+    .split(",")
+    .map((name) => name.trim().toLowerCase())
+    .filter(Boolean);
+
+  if (editors.length === 0) {
+    return !isProduction();
+  }
+  return editors.includes(login.toLowerCase());
 }
 
 function assertConfigRevisionMatches(config, expectedRevision) {
@@ -45,7 +67,7 @@ function assertConfigRevisionMatches(config, expectedRevision) {
 export function createApp() {
   const app = express();
 
-  if (process.env.NODE_ENV === "production" || process.env.TRUST_PROXY === "1") {
+  if (isProduction() || process.env.TRUST_PROXY === "1") {
     app.set("trust proxy", 1);
   }
 
@@ -58,7 +80,7 @@ export function createApp() {
       cookie: {
         httpOnly: true,
         sameSite: "lax",
-        secure: process.env.NODE_ENV === "production",
+        secure: isProduction(),
         maxAge: 7 * 24 * 60 * 60 * 1000,
       },
     }),
@@ -67,7 +89,7 @@ export function createApp() {
   app.use(express.static(publicDir));
 
   function testAuthEnabled() {
-    return process.env.GITHUB_LIEGE_TEST_AUTH === "1";
+    return process.env.GITHUB_LIEGE_TEST_AUTH === "1" && !isProduction();
   }
 
   function getAccessToken(req) {
@@ -93,10 +115,19 @@ export function createApp() {
     next();
   }
 
+  function requireConfigEditor(req, res, next) {
+    if (canEditConfigs(req.session.user.login)) {
+      next();
+      return;
+    }
+    res.status(403).json({ error: "Your account cannot change shared configurations." });
+  }
+
   app.get("/api/auth/status", (req, res) => {
     res.json({
       signedIn: Boolean(req.session.user),
       user: req.session.user ?? null,
+      canEditConfigs: Boolean(req.session.user && canEditConfigs(req.session.user.login)),
       oauthConfigured: oauthConfigured(),
     });
   });
@@ -134,7 +165,7 @@ export function createApp() {
         return;
       }
       const { code, state } = req.query;
-      if (!code || state !== req.session.oauthState) {
+      if (!code || !state || state !== req.session.oauthState) {
         res.status(400).send("Invalid OAuth state.");
         return;
       }
@@ -247,7 +278,7 @@ export function createApp() {
     }
   });
 
-  app.put("/api/configs/:name", requireUser, async (req, res, next) => {
+  app.put("/api/configs/:name", requireUser, requireConfigEditor, async (req, res, next) => {
     try {
       const { labels, merge, ruleset } = req.body;
       if (!Array.isArray(labels) || !merge || !ruleset) {
@@ -261,7 +292,7 @@ export function createApp() {
     }
   });
 
-  app.post("/api/configs/:name/default", requireUser, async (req, res, next) => {
+  app.post("/api/configs/:name/default", requireUser, requireConfigEditor, async (req, res, next) => {
     try {
       await loadNamedConfig(req.params.name);
       await writeAppStore({ defaultConfigName: req.params.name });

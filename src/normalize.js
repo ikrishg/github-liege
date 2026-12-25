@@ -64,10 +64,26 @@ export function normalizeRulesetForCompare(ruleset) {
 }
 
 export function rulesetMatches(expected, existing) {
-  return equal(
-    normalizeRulesetForCompare(expected),
-    normalizeRulesetForCompare(existing),
-  );
+  const want = normalizeRulesetForCompare(expected);
+  const have = normalizeRulesetForCompare(existing);
+
+  // GitHub fills in rule parameters the config never mentions, such as
+  // allowed_merge_methods. Compare only the ones the config sets, otherwise
+  // every repository looks out of date forever.
+  if (want.rules?.length === have.rules?.length) {
+    have.rules = have.rules?.map((rule, i) => {
+      const wanted = want.rules[i];
+      if (rule.type !== wanted.type || !rule.parameters) return rule;
+
+      const keys = Object.keys(wanted.parameters ?? {});
+      const { parameters, ...rest } = rule;
+      return keys.length === 0
+        ? rest
+        : { ...rest, parameters: Object.fromEntries(keys.map((k) => [k, parameters[k]])) };
+    });
+  }
+
+  return equal(want, have);
 }
 
 export function buildRulesetUpdateBody(expected) {
